@@ -1,0 +1,217 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  support-ticket-ai-platform
+
+  Phase 1A - Event Driven Ticket Ingestion System
+
+Globals:
+  Function:
+    Timeout: 10
+
+    LoggingConfig:
+      LogFormat: JSON
+
+Resources:
+
+  TicketsTable:
+    Type: AWS::DynamoDB::Table
+
+    Properties:
+      TableName: tickets-table-charan
+
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: ticketId
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: ticketId
+          KeyType: HASH
+
+
+  TicketAttachmentsBucket:
+    Type: AWS::S3::Bucket
+
+    Properties:
+      BucketName: support-ticket-attachments-charan
+
+
+  TicketQueue:
+    Type: AWS::SQS::Queue
+
+    Properties:
+      QueueName: ticket-queue-charan.fifo
+
+      FifoQueue: true
+
+      ContentBasedDeduplication: true
+
+
+  IngestionFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      CodeUri: ingestion/
+      Handler: app.lambda_handler
+      Runtime: python3.12
+
+      Architectures:
+        - x86_64
+
+      Policies:
+
+        - S3CrudPolicy:
+            BucketName: support-ticket-attachments-charan
+
+        - SQSSendMessagePolicy:
+            QueueName: ticket-queue-charan.fifo
+
+      Environment:
+        Variables:
+          BUCKET_NAME: support-ticket-attachments-charan
+          QUEUE_URL: !Ref TicketQueue
+
+      Events:
+        CreateTicketApi:
+          Type: Api
+
+          Properties:
+            Path: /tickets
+            Method: post
+
+
+  TicketStoreFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      CodeUri: ticket_store/
+      Handler: app.lambda_handler
+      Runtime: python3.12
+
+      Architectures:
+        - x86_64
+
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: tickets-table-charan
+
+      Events:
+        TicketQueueEvent:
+          Type: SQS
+
+          Properties:
+            Queue: !GetAtt TicketQueue.Arn
+            BatchSize: 1
+
+
+  GetTicketFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      CodeUri: get_ticket/
+      Handler: app.lambda_handler
+      Runtime: python3.12
+
+      Architectures:
+        - x86_64
+
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: tickets-table-charan
+
+      Events:
+        GetTicketApi:
+          Type: Api
+
+          Properties:
+            Path: /tickets/{ticketId}
+            Method: get
+
+
+  UpdateTicketFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      CodeUri: update_ticket/
+      Handler: app.lambda_handler
+      Runtime: python3.12
+
+      Architectures:
+        - x86_64
+
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: tickets-table-charan
+
+      Events:
+        UpdateTicketApi:
+          Type: Api
+
+          Properties:
+            Path: /tickets/{ticketId}
+            Method: put
+
+
+  DeleteTicketFunction:
+    Type: AWS::Serverless::Function
+
+    Properties:
+      CodeUri: delete_ticket/
+      Handler: app.lambda_handler
+      Runtime: python3.12
+
+      Architectures:
+        - x86_64
+
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: tickets-table-charan
+
+      Events:
+        DeleteTicketApi:
+          Type: Api
+
+          Properties:
+            Path: /tickets/{ticketId}
+            Method: delete
+
+
+Outputs:
+
+  TicketApi:
+    Description: API Gateway endpoint URL
+
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/tickets/"
+
+
+  IngestionFunctionArn:
+    Description: Ingestion Lambda ARN
+
+    Value: !GetAtt IngestionFunction.Arn
+
+
+  TicketStoreFunctionArn:
+    Description: Ticket Store Lambda ARN
+
+    Value: !GetAtt TicketStoreFunction.Arn
+
+
+  GetTicketFunctionArn:
+    Description: Get Ticket Lambda ARN
+
+    Value: !GetAtt GetTicketFunction.Arn
+
+
+  UpdateTicketFunctionArn:
+    Description: Update Ticket Lambda ARN
+
+    Value: !GetAtt UpdateTicketFunction.Arn
+
+
+  DeleteTicketFunctionArn:
+    Description: Delete Ticket Lambda ARN
+
+    Value: !GetAtt DeleteTicketFunction.Arn
